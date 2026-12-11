@@ -38,3 +38,18 @@ test('rotated text quads follow fractional inline positions in a shadow root', a
         expect(block[1]).toBeCloseTo(0, 2);
     }
 });
+
+test('viewport quads retain corner order for mirrored and half-turned elements and text', async ({ page }) => {
+    await page.setContent('<div style="scale:-1 1"><span>Mirror</span></div><div style="rotate:180deg"><span>Turn</span></div>');
+    await page.addScriptTag({
+        content: readFileSync(new URL('../getBoxQuads.js', import.meta.url), 'utf8').replace(/^export\s+/gm, '')
+            + '\naddPolyfill(window, true);',
+    });
+
+    const directions = await page.evaluate(() => Array.from(document.querySelectorAll('span'), span =>
+        [span, span.firstChild].map(node => {
+            const { p1, p2, p4 } = node.getBoxQuads()[0];
+            return [Math.sign(p2.x - p1.x), Math.sign(p4.y - p1.y)];
+        })));
+    expect(directions).toEqual([[[-1, 1], [-1, 1]], [[-1, -1], [-1, -1]]]);
+});
