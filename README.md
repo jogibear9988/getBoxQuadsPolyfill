@@ -1,6 +1,10 @@
 # getBoxQuadsPolyfill
 a polyfill for the getBoxQuads API
 
+**[getBoxQuads() has landed in Chromium](https://jogibear9988.github.io/getBoxQuadsPolyfill/landed.html)** · December 14, 2026
+
+Try the interactive demo, check your browser, and see which parts of GeometryUtils still need a fallback.
+
 # install
 
     npm i get-box-quads-polyfill

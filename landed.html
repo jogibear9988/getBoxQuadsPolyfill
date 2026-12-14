@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>getBoxQuads() has landed in Chromium · Geometry notes</title>
+    <meta name="description" content="Flip a button to see what a bounding rectangle loses. Check your browser for GeometryUtils and find out what landed in Chromium on December 14, 2026.">
+    <meta property="og:type" content="article">
+    <meta property="og:title" content="getBoxQuads() has landed in Chromium">
+    <meta property="og:description" content="Two rotations, one bounding rectangle. A live demo, a browser check, and the story of the four corners.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=Newsreader:opsz,wght@6..72,500;6..72,650&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./blog.css">
+    <link rel="stylesheet" href="./landed.css">
+</head>
+<body>
+    <header class="site-header">
+        <a class="site-brand" href="./index.html" aria-label="getBoxQuads Polyfill home">
+            <span class="brand-symbol">GBQ</span>
+            <span>Geometry notes</span>
+        </a>
+        <nav aria-label="Primary navigation">
+            <a href="#support">Browser check</a>
+            <a href="./blog.html">Guide</a>
+            <a href="https://github.com/jogibear9988/getBoxQuadsPolyfill">Source ↗</a>
+        </nav>
+    </header>
+
+    <main>
+        <article>
+            <header class="article-hero">
+                <div class="hero-copy">
+                    <p class="kicker">Geometry notes &nbsp; / &nbsp; 02 &nbsp; · &nbsp; Release</p>
+                    <h1>getBoxQuads()<br>has landed<br>in Chromium<span>.</span></h1>
+                    <p class="standfirst">Rotate a button one way, then the other. Its bounding rectangle stays exactly the same. Where should an editor put the resize handles?</p>
+                    <div class="article-meta">
+                        <span>Jochen Kühner</span><span><time datetime="2026-12-14">December 14, 2026</time></span><span>4 min read</span>
+                    </div>
+                </div>
+                <figure aria-labelledby="caption">
+                    <div id="stage">
+                        <div id="card" aria-hidden="true">Subscribe <span>↗</span><i></i><i></i><i></i><i></i></div>
+                        <svg id="drawing" aria-hidden="true">
+                            <rect fill="none" stroke="#9bb9c9" stroke-dasharray="5 5"/>
+                            <polygon fill="none" stroke="#ff805f" stroke-width="2"/>
+                            <g><circle r="5"/><text>p1</text></g>
+                            <g><circle r="5"/><text>p2</text></g>
+                            <g><circle r="5"/><text>p3</text></g>
+                            <g><circle r="5"/><text>p4</text></g>
+                        </svg>
+                    </div>
+                    <div class="controls">
+                        <button id="flip" type="button" disabled>Flip rotation</button>
+                        <output id="angle" for="flip">−24°</output>
+                        <output id="size" for="flip"></output>
+                    </div>
+                    <figcaption id="caption">The dashed rectangle encloses the button. The four orange handles follow its corners. <span id="mode"></span></figcaption>
+                    <noscript>Enable JavaScript to flip the button and check this browser.</noscript>
+                </figure>
+            </header>
+            <div class="article-layout">
+                <nav class="table-of-contents" aria-label="Article sections">
+                    <p>In this story</p>
+                    <ol>
+                        <li><a href="#corners">01 &nbsp; The missing corners</a></li>
+                        <li><a href="#api">02 &nbsp; What landed</a></li>
+                        <li><a href="#support">03 &nbsp; Browser check</a></li>
+                        <li><a href="#next">04 &nbsp; The next box</a></li>
+                    </ol>
+                </nav>
+                <div class="article-body">
+                    <section id="corners">
+                        <p class="section-number">01 / The missing corners</p>
+                        <h2>One rectangle. Two answers.</h2>
+                        <p class="opening">I ran into this problem building <a href="https://node-projects.github.io/web-component-designer-demo/index.html">Web Component Designer</a>. A user clicks a rotated element. My editor has to draw a selection outline that fits it.</p>
+                        <p>Try flipping the button above and watch <strong>p1</strong>. It moves from the left edge of the dashed rectangle to the top edge. The rectangle’s position, width and height never change. Even if you know the original size of the button, those numbers can’t tell you which way it turned.</p>
+                        <p>That’s the information I kept trying to reconstruct in <a href="./index.html">this polyfill</a>. A single rotation is manageable. Add a transformed ancestor, a scrolled container and an inline element split across lines, and suddenly you’re retracing a lot of the browser’s layout work.</p>
+                        <p>On December 14, 2026, <a href="https://chromium-review.googlesource.com/c/chromium/src/+/8953880">my change to enable GeometryUtils by default</a> landed on Chromium’s main branch. That finally gives an editor a direct way to ask the browser where those handles belong.</p>
+                        <p>The <a href="https://chromium-review.googlesource.com/c/chromium/src/+/8039580">first implementation</a> landed behind a flag in August. After the <a href="https://groups.google.com/a/chromium.org/g/blink-dev/c/1gxG12E8C7w">Intent to Ship</a>, Dan Clark spotted a subtle issue in code review. If you leave pseudo-elements out, can a caller still pass one as the reference for an ordinary element? We had to check both ends of a conversion. More on that below.</p>
+                    </section>
+                    <section id="api">
+                        <p class="section-number">02 / What landed</p>
+                        <h2>Ask in the coordinates you need.</h2>
+                        <p>Suppose the editor draws into an SVG overlay. If its origin coincides with the overlay’s border corner and one SVG unit equals one CSS pixel, I can ask for points in that coordinate system directly.</p>
+                        <div class="code-window"><pre><code>function outline(target, overlay) {
+  const quads = target.getBoxQuads({
+    box: "border",
+    relativeTo: overlay
+  });
+
+  overlay.replaceChildren();
+  for (const { p1, p2, p3, p4 } of quads) {
+    const polygon = document.createElementNS(
+      "http://www.w3.org/2000/svg", "polygon"
+    );
+    const points = [p1, p2, p3, p4]
+      .map(p => [p.x, p.y].join(","));
+    polygon.setAttribute("points", points.join(" "));
+    polygon.setAttribute("fill", "none");
+    polygon.setAttribute("stroke", "tomato");
+    overlay.append(polygon);
+  }
+}</code></pre></div>
+                        <p>The loop matters. A link that wraps onto another line can produce more than one quad. Each describes a box fragment, so the outline can follow both lines without enclosing the empty space between them. A quad still describes a box. It won’t trace a curved glyph or a clipping path.</p>
+                        <p>The change covers <strong>Element, Text and Document</strong>. Alongside <code>getBoxQuads()</code>, which can measure the margin, border, padding or content box, three methods move geometry between coordinate systems.</p>
+                        <dl>
+                            <dt>convertPointFromNode()</dt><dd>Map a pointer position from the document into a rotated artboard. The result is a <code>DOMPoint</code>.</dd>
+                            <dt>convertRectFromNode()</dt><dd>Map a rectangular selection into another layer. You get a <code>DOMQuad</code> because the rectangle may now be skewed.</dd>
+                            <dt>convertQuadFromNode()</dt><dd>Move all four corners of an existing quad to a different coordinate system.</dd>
+                        </dl>
+                        <p>For iframes, the path matters. Even if the outer and inner documents share an origin, crossing a frame from another origin between them raises <code>SecurityError</code>. The <a href="https://drafts.csswg.org/cssom-view/#check-the-documents-for-coordinate-conversion">CSSOM View algorithm</a> explains the boundary.</p>
+                    </section>
+                    <section id="support">
+                        <p class="section-number">03 / Browser check</p>
+                        <h2>Can I use it today?</h2>
+                        <p>Open this page in the browser you want to test. The table checks for each method on each prototype. This page loads no polyfill. A check mark shows that a method is exposed in this session, including through a flag. It says nothing about other users’ settings or full conformance.</p>
+                        <div class="check">
+                            <table>
+                                <caption>Available in this browser</caption>
+                                <thead><tr><th scope="col">Method</th><th scope="col">Element</th><th scope="col">Text</th><th scope="col">Document</th></tr></thead>
+                                <tbody id="results"></tbody>
+                            </table>
+                            <p id="summary">Enable JavaScript to run the check.</p>
+                        </div>
+                        <h3>Release notes · December 14, 2026</h3>
+                        <p><strong>Chrome and Chromium.</strong> The <a href="https://chromium.googlesource.com/chromium/src/+/b4b3d76777c3511becdff07f3f41421529849e7e">merge</a> happened after the cut for Canary 161.0.8218.0. I tested that build on macOS with a fresh profile. All twelve entries above were missing. With GeometryUtils enabled, all twelve calls worked. <a href="https://chromestatus.com/feature/6015941766807552">ChromeStatus</a> lists M162 as the target for desktop, Android and WebView. The first stable release still needs confirmation.</p>
+                        <p><strong>Firefox.</strong> Gecko has implemented the methods for years. They remain behind preferences in release builds. I’ve submitted a <a href="https://phabricator.services.mozilla.com/D351869">patch for cross-origin iframe paths</a>. You can follow <a href="https://bugzilla.mozilla.org/show_bug.cgi?id=1107559">the release bug</a> separately.</p>
+                        <p><strong>Safari.</strong> My <a href="https://github.com/WebKit/WebKit/pull/71448">WebKit implementation</a> is a draft. The <a href="https://github.com/WebKit/standards-positions/issues/748">standards discussion</a> is encouraging, but Safari has no release date for this API.</p>
+                        <p><strong>Ladybird.</strong> I have a <a href="https://github.com/jogibear9988/ladybird/commit/356386d8c4dab646f84f9d85bd1e6e677d69102f">prototype in my fork</a>. The <a href="https://github.com/LadybirdBrowser/ladybird/issues/10359">upstream issue</a> is still open.</p>
+                        <h3>What I’d use in an editor today</h3>
+                        <p>Check the methods you actually call before installing a fallback. For the outline above, this is enough in an application that bundles the npm package.</p>
+                        <div class="code-window"><pre><code>if (typeof Element.prototype.getBoxQuads !== "function") {
+  const { addPolyfill } = await import(
+    "get-box-quads-polyfill"
+  );
+  addPolyfill(window);
+}</code></pre></div>
+                        <p>Keep testing your own documents. The polyfill has limits around SVG and MathML, where JavaScript lacks some of the layout information available to the engine.</p>
+                    </section>
+                    <section id="next" class="closing">
+                        <p class="section-number">04 / The next box</p>
+                        <h2>What about <code>::before</code>?</h2>
+                        <p>Imagine the arrow on the button is a separately rotated <code>::after</code>. Measuring the button won’t give you the arrow’s corners. That’s the next box I want to be able to select.</p>
+                        <p>GeometryUtils on <code>CSSPseudoElement</code> is still experimental in Chromium. On an ordinary element, the default implementation rejects a pseudo-element passed as <code>relativeTo</code> or <code>from</code> with a <code>TypeError</code>. A separate review needs to distinguish generated boxes from highlights such as spelling or grammar errors. A page mustn’t learn what your spellchecker flagged by measuring an underline.</p>
+                        <p>For now, try the flip once more. That little orange point is the reason I started working on this API.</p>
+                        <div class="closing-actions"><a class="primary-action" href="#stage">Flip the button ↑</a><a href="./blog.html">Read the practical guide →</a></div>
+                    </section>
+                </div>
+            </div>
+        </article>
+    </main>
+    <footer><span>Jochen Kühner</span><a href="./index.html">getBoxQuads Polyfill</a><a href="https://drafts.csswg.org/cssom-view/#the-geometryutils-interface">CSSOM View §11.1 ↗</a></footer>
+    <script type="module" src="./landed.js"></script>
+</body>
+</html>
